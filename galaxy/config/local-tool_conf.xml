@@ -1,0 +1,5 @@
+<toolbox>
+    <section id="recognizer" name="Protein domain annotation">
+        <tool file="/srv/galaxy/local-tools/recognizer/recognizer/recognizer.xml"/>
+    </section>
+</toolbox>

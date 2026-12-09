@@ -1,0 +1,14 @@
+# Merge these entries into the existing galaxy: section. Preserve other config paths.
+# Example deployment root: /srv/galaxy/local-tools/recognizer
+galaxy:
+  tool_config_file:
+    - config/tool_conf.xml
+    - /srv/galaxy/local-tools/recognizer/config/local-tool_conf.xml
+  tool_data_table_config_path:
+    - config/tool_data_table_conf.xml
+    - /srv/galaxy/local-tools/recognizer/config/local-tool_data_table_conf.xml
+  data_manager_config_file: /srv/galaxy/local-tools/recognizer/data_manager_recognizer/data_manager_conf.xml
+  galaxy_data_manager_data_path: /srv/galaxy/reference-data
+# If local Data Managers already exist, merge the new <data_manager> entries into
+# that existing data_manager_conf.xml instead of replacing its configuration.
+# Configure admin_users and Conda/BioContainers dependency resolution as usual.

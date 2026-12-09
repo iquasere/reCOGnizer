@@ -1,0 +1,13 @@
+name: recognizer
+owner: iquasere
+description: Protein domain annotation with preformatted reCOGnizer reference bundles
+long_description: Offline reCOGnizer 1.13.0 wrapper using administrator-managed CDD databases and annotation metadata.
+categories:
+  - Sequence Analysis
+homepage_url: https://github.com/iquasere/reCOGnizer
+remote_repository_url: https://github.com/iquasere/reCOGnizer
+
+exclude:
+  - "**/__pycache__/**"
+  - "**/*.pyc"
+  - "tool_test_output*"

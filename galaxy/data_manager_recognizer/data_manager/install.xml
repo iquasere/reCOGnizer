@@ -1,0 +1,45 @@
+<tool id="data_manager_recognizer_install" name="reCOGnizer reference bundle" version="1.1.0" tool_type="manage_data" profile="24.0">
+    <description>install and validate a preformatted reference archive</description>
+    <requirements><requirement type="package" version="3.12">python</requirement><requirement type="package" version="2.16.0">blast</requirement></requirements>
+    <command detect_errors="exit_code"><![CDATA[
+python '$__tool_directory__/manage.py' --mode install --settings '$settings'
+    --output '$out_file' --extra '$out_file.extra_files_path'
+    ]]></command>
+    <configfiles><inputs name="settings"/></configfiles>
+    <inputs>
+        <conditional name="source">
+            <param name="kind" type="select" label="Archive location">
+                <option value="url">HTTPS URL</option>
+                <option value="server">Archive already on the Galaxy job filesystem</option>
+            </param>
+            <when value="url"><param name="url" type="text" label="Bundle HTTPS URL"><validator type="regex" message="Use HTTPS">^https://.+</validator></param></when>
+            <when value="server"><param name="archive_path" type="text" label="Absolute archive path"><validator type="empty_field"/></param></when>
+        </conditional>
+        <param name="sha256" type="text" label="Expected archive SHA-256">
+            <validator type="regex" message="Enter the 64 hexadecimal characters from the bundle's checksum file">^[a-fA-F0-9]{64}$</validator>
+        </param>
+    </inputs>
+    <outputs><data name="out_file" format="data_manager_json"/></outputs>
+    <tests><test expect_failure="true">
+        <param name="source|kind" value="server"/>
+        <param name="source|archive_path" value="relative-path-is-invalid.tar.gz"/>
+        <param name="sha256" value="0000000000000000000000000000000000000000000000000000000000000000"/>
+        <assert_stderr><has_text text="Use an absolute server archive path"/></assert_stderr>
+    </test></tests>
+    <help><![CDATA[
+Administrator-only installation. The archive is created with prepare_bundle.py
+and contains manifest.json at its root, all metadata and dbs/ for all seven
+families. The archive checksum, individual file checksums and BLAST databases are
+validated before a data-table row is returned. Galaxy moves the validated
+directory into managed reference storage and rewrites its registered path.
+
+Use a unique bundle ID for each immutable snapshot. Do not reinstall an existing
+ID. The target storage must be mounted on all annotation workers. For an existing
+shared/CVMFS bundle, use the separate registration Data Manager instead.
+    ]]></help>
+    <citations><citation type="bibtex">@article{sequeira2022upimapi,
+      title={UPIMAPI, reCOGnizer and KEGGCharter: Bioinformatics tools for functional annotation and visualization of (meta)-omics datasets},
+      author={Sequeira, Jo{\~a}o C and Rocha, Miguel and Alves, M Madalena and Salvador, Andreia F},
+      year={2022}
+    }</citation></citations>
+</tool>

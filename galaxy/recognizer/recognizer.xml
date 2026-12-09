@@ -1,0 +1,97 @@
+<tool id="recognizer" name="reCOGnizer" version="1.13.0+galaxy0" profile="24.0">
+    <description>annotate protein domains using installed CDD reference databases</description>
+    <requirements>
+        <requirement type="package" version="3.12">python</requirement>
+        <requirement type="package" version="2.2.6">numpy</requirement>
+        <requirement type="package" version="2.2.3">pandas</requirement>
+        <requirement type="package" version="2.16.0">blast</requirement>
+        <requirement type="package" version="0.5.1">rpsbproc</requirement>
+        <requirement type="package" version="2.8.1">krona</requirement>
+        <requirement type="package" version="4.67.1">tqdm</requirement>
+        <requirement type="package" version="2.32.3">requests</requirement>
+        <requirement type="package" version="3.1.5">openpyxl</requirement>
+        <requirement type="package" version="3.2.0">xlsxwriter</requirement>
+    </requirements>
+    <version_command>python '$__tool_directory__/recognizer_offline.py' --version</version_command>
+    <command detect_errors="exit_code"><![CDATA[
+python '$__tool_directory__/run_recognizer.py'
+    --input '$input'
+    --resources-directory '$reference.fields.path'
+    --settings '$settings'
+    --threads "\${GALAXY_SLOTS:-1}"
+    --provenance '$provenance'
+    > '$log' 2>&1
+    ]]></command>
+    <configfiles><inputs name="settings"/></configfiles>
+    <inputs>
+        <param name="input" type="data" format="fasta" label="Protein sequences (FASTA)"
+               help="Protein IDs must be unique. The first whitespace-delimited word in each header is used as the ID."/>
+        <param name="reference" type="select" label="Installed reference release">
+            <options from_data_table="recognizer_resources">
+                <validator type="no_options" message="No reCOGnizer reference bundle is installed. Ask your Galaxy administrator to run the reCOGnizer Data Manager."/>
+            </options>
+        </param>
+        <param name="databases" type="select" multiple="true" display="checkboxes" label="Database families">
+            <option value="NCBI_Curated" selected="true">NCBI curated</option>
+            <option value="Pfam" selected="true">Pfam</option>
+            <option value="SMART" selected="true">SMART</option>
+            <option value="KOG" selected="true">KOG</option>
+            <option value="COG" selected="true">COG</option>
+            <option value="PRK" selected="true">Protein clusters (PRK)</option>
+            <option value="TIGR" selected="true">TIGRFAMs</option>
+            <validator type="no_options" message="Select at least one database family."/>
+        </param>
+        <param name="evalue" type="float" value="0.001" min="1e-300" label="Maximum E-value"/>
+        <param name="max_target_seqs" type="integer" value="5" min="1" label="Maximum target sequences"/>
+        <param name="rpsbproc_columns" type="boolean" checked="false" label="Include superfamily, site and motif columns"/>
+    </inputs>
+    <outputs>
+        <data name="annotations" format="tabular" from_work_dir="results/reCOGnizer_results.tsv" label="${tool.name}: combined annotations"/>
+        <data name="workbook" format="xlsx" from_work_dir="results/reCOGnizer_results.xlsx" label="${tool.name}: annotation workbook"/>
+        <collection name="reports" type="list" label="${tool.name}: reports by database">
+            <discover_datasets pattern="(?P&lt;designation&gt;.+)_report\.tsv" directory="reports" format="tabular"/>
+        </collection>
+        <collection name="quantification" type="list" label="${tool.name}: COG/KOG quantification">
+            <discover_datasets pattern="(?P&lt;designation&gt;.+)_quantification\.tsv" directory="quantification" format="tabular"/>
+        </collection>
+        <collection name="krona" type="list" label="${tool.name}: COG/KOG Krona plots">
+            <discover_datasets pattern="(?P&lt;designation&gt;.+)_quantification\.html" directory="krona" format="html"/>
+        </collection>
+        <data name="provenance" format="json" label="${tool.name}: reference and run provenance"/>
+        <data name="log" format="txt" label="${tool.name}: execution log"/>
+    </outputs>
+    <tests>
+        <!-- Run scripts/setup_planemo_tests.py with a real bundle before planemo test. -->
+        <test>
+            <param name="input" value="positive.fasta"/>
+            <param name="reference" value="test-reference"/>
+            <param name="databases" value="COG"/>
+            <output name="annotations"><assert_contents><has_text text="qseqid"/><has_text text="COG"/></assert_contents></output>
+            <output name="provenance"><assert_contents><has_text text="1.13.0+galaxy0"/></assert_contents></output>
+        </test>
+    </tests>
+    <help><![CDATA[
+Annotates amino-acid sequences using the selected families of installed CDD
+RPS-BLAST databases. All families and annotation metadata are installed together;
+the family selection controls searches, not database downloads.
+
+An administrator installs a versioned bundle using the reCOGnizer Data Manager.
+Only its release label is shown here. The resource directory is supplied
+automatically. Jobs do not download data, rebuild databases or run taxonomy
+filtering. The wrapper uses a tagged release with documented Galaxy compatibility fixes of reCOGnizer 1.13.0.
+
+Reports with no hits contain headers. COG/KOG quantification and Krona collections
+may be empty when those families were not selected or had no annotated hits.
+Krona HTML is self-contained; interactive display depends on the administrator's
+Galaxy HTML sanitization policy. The HTML can also be downloaded and opened.
+
+Protein identifiers are the first word of each FASTA header. Duplicate identifiers
+and empty sequences are rejected. Only successful searches produce final outputs.
+    ]]></help>
+    <citations><citation type="bibtex">@misc{recognizer113,
+  author = {Sequeira, Joao},
+  title = {reCOGnizer 1.13.0},
+  year = {2026},
+  url = {https://github.com/iquasere/reCOGnizer/releases/tag/1.13.0}
+}</citation></citations>
+</tool>

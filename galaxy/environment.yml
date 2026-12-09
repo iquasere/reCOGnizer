@@ -1,0 +1,16 @@
+name: recognizer-galaxy-113
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - python=3.12
+  - numpy=2.2.6
+  - pandas=2.2.3
+  - blast=2.16.0
+  - rpsbproc=0.5.1
+  - krona=2.8.1
+  - tqdm=4.67.1
+  - requests=2.32.3
+  - openpyxl=3.1.5
+  - xlsxwriter=3.2.0
+  - planemo

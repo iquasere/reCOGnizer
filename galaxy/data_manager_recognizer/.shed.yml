@@ -1,0 +1,13 @@
+name: data_manager_recognizer
+owner: iquasere
+description: Install or register immutable reCOGnizer reference bundles
+long_description: Administrator-only installation and registration of complete preformatted CDD resources for reCOGnizer.
+categories:
+  - Data Managers
+homepage_url: https://github.com/iquasere/reCOGnizer
+remote_repository_url: https://github.com/iquasere/reCOGnizer
+
+exclude:
+  - "**/__pycache__/**"
+  - "**/*.pyc"
+  - "tool_test_output*"

@@ -1,0 +1,29 @@
+<tool id="data_manager_recognizer_register" name="reCOGnizer existing reference bundle" version="1.1.0" tool_type="manage_data" profile="24.0">
+    <description>register a shared or CVMFS bundle without copying it</description>
+    <requirements><requirement type="package" version="3.12">python</requirement><requirement type="package" version="2.16.0">blast</requirement></requirements>
+    <command detect_errors="exit_code"><![CDATA[
+python '$__tool_directory__/manage.py' --mode register --settings '$settings'
+    --output '$out_file' --extra '$out_file.extra_files_path'
+    ]]></command>
+    <configfiles><inputs name="settings"/></configfiles>
+    <inputs><param name="bundle_path" type="text" label="Absolute path to the existing complete bundle"><validator type="empty_field"/></param></inputs>
+    <outputs><data name="out_file" format="data_manager_json"/></outputs>
+    <tests><test expect_failure="true">
+        <param name="bundle_path" value="relative-path-is-invalid"/>
+        <assert_stderr><has_text text="Use an absolute bundle directory"/></assert_stderr>
+    </test></tests>
+    <help><![CDATA[
+Registers an existing complete bundle after checking checksums and BLAST indexes.
+No files are moved or copied. The path must be accessible with the same spelling
+on Galaxy workers and inside tool containers. The directory must contain the same
+manifest and metadata as an installed archive. A bare CDD index directory alone
+is insufficient. To reuse index files with separately installed matching
+metadata, construct a complete resource directory with dbs/ pointing to the
+immutable index directory, then register that complete resource directory.
+    ]]></help>
+    <citations><citation type="bibtex">@article{sequeira2022upimapi,
+      title={UPIMAPI, reCOGnizer and KEGGCharter: Bioinformatics tools for functional annotation and visualization of (meta)-omics datasets},
+      author={Sequeira, Jo{\~a}o C and Rocha, Miguel and Alves, M Madalena and Salvador, Andreia F},
+      year={2022}
+    }</citation></citations>
+</tool>
