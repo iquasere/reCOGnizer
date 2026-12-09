@@ -1,4 +1,4 @@
-FROM continuumio/miniconda3:26.3.2-2
+FROM anaconda/miniconda:26.9.4
 
 RUN git clone https://github.com/iquasere/reCOGnizer.git \
 && conda env update --file reCOGnizer/cicd/environment.yml --name base \

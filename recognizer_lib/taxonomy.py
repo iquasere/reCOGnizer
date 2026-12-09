@@ -2,26 +2,26 @@
 Taxonomy-specific selection and annotation workflows.
 """
 
-from multiprocessing import Manager
 from multiprocessing import Pool
 from tqdm import tqdm
 import os
 import pandas as pd
 from .common import (
     parse_fasta_on_memory,
-    split,
     timed_message,
     write_fasta,
 )
 from .databases import (
     check_cog_tax_database,
     check_tax_databases,
+    prefixes,
     validate_regular_database,
 )
 from .search import (
     collect_rpsbproc_reports,
     format_blast_reports,
     run_rpsblast,
+    nonempty_query_indices,
 )
 
 
@@ -34,9 +34,16 @@ def get_upper_taxids(taxid, tax_df):
     if taxid == '0':
         return []
     taxids = []
+    seen = set()
     while taxid != '1' and taxid != 'Taxon':
+        if taxid in seen:
+            raise ValueError(f'Cycle in taxonomy at taxid {taxid}; path: {taxids}')
+        seen.add(taxid)
         taxids.append(taxid)
-        taxid = tax_df.loc[taxid]['parent_taxid']
+        try:
+            taxid = tax_df.at[taxid, 'parent_taxid']
+        except KeyError as error:
+            raise ValueError(f'Missing parent record for taxid {taxid}; path: {taxids}') from error
     return taxids
 
 
@@ -51,15 +58,21 @@ def get_lineages(taxids, taxonomy_df):
 
 
 def get_lineages_multiprocessing(taxids, taxonomy_df, threads=14):
+    """Resolve short parent chains locally; retain threads for API compatibility.
+
+    Shipping the full taxonomy dataframe to workers costs more than these
+    indexed lookups. The progress description identifies the current query.
+    """
+    taxids = list(taxids)
     timed_message(f'Listing all parent taxa for {len(taxids)} tax IDs')
-    taxids_groups = split(list(taxids), threads)
     lineages, res_taxids = ({}, [])
-    with Manager() as m:
-        with m.Pool(processes=threads) as p:
-            result = p.starmap(get_lineages, [(taxids_group, taxonomy_df) for taxids_group in taxids_groups])
-    for res in result:
-        lineages = {**lineages, **res[0]}
-        res_taxids += res[1]
+    with tqdm(total=len(taxids), desc='Resolving lineages', unit='taxid', ascii=' >=') as progress:
+        for taxid in taxids:
+            progress.set_description(f'Resolving lineage: taxid {taxid}')
+            lineage = get_upper_taxids(taxid, taxonomy_df)
+            lineages[taxid] = lineage
+            res_taxids.extend(lineage)
+            progress.update(1)
     return lineages, res_taxids
 
 
@@ -105,39 +118,64 @@ def taxids_of_interest(tax_file, protein_id_col, tax_col, tax_df, threads=14):
     return tax_file, lineages, all_taxids
 
 
+def normalize_taxid(value):
+    """Use the same taxid representation for TSV values, lineages and cache names."""
+    if pd.isna(value):
+        return '0'
+    text = str(value).strip()
+    if text.endswith('.0'):
+        text = text[:-2]
+    if not text or not text.isdecimal():
+        raise ValueError(f'Invalid taxonomic range ID: {value!r}')
+    return str(int(text))
+
+
 def get_hmm_pgap_taxids(all_taxids, db_prefix, hmm_pgap):
     hmm_pgap = hmm_pgap[hmm_pgap['source_identifier'].str.startswith(db_prefix)]
-    hmm_ids = set(hmm_pgap['taxonomic_range'])
-    all_taxids_in_hmm_pgap = [tid for tid in all_taxids if
+    hmm_ids = set(hmm_pgap['taxonomic_range'].map(normalize_taxid))
+    all_taxids_in_hmm_pgap = [tid for tid in dict.fromkeys(map(normalize_taxid, all_taxids)) if
                               tid in hmm_ids]  # each of these parents should have a database if it is possible to have it
     return all_taxids_in_hmm_pgap
 
 
 def cog_taxonomic_workflow(
         output, resources_directory, n_fastas, tax_file, tax_col, members_df, max_target_seqs=1, evalue=1e-5):
-    check_cog_tax_database(f'{resources_directory}/smps', f'{resources_directory}/dbs')  # for proteins with no taxonomy
+    members_df = members_df.copy()
     members_df.index = members_df.index.astype(str)
-    members_taxids = members_df.index.tolist()
+    query_taxids = sorted(set(map(normalize_taxid, tax_file[tax_col])))
+    selected = {}
+    for taxid in query_taxids:
+        if not nonempty_query_indices(output, taxid, n_fastas):
+            continue
+        cogs = members_df.loc[taxid, 'cogs'] if taxid in members_df.index else []
+        if isinstance(cogs, str):
+            cogs = cogs.split(',')
+        selected[taxid] = sorted(set(cog for cog in cogs if cog))
+    required_cogs = sorted({cog for cogs in selected.values() for cog in cogs})
+    check_cog_tax_database(f'{resources_directory}/smps', f'{resources_directory}/dbs', cogs=required_cogs)
+    full_prefix, smp_prefix = prefixes['COG']
+    if any(not cogs for cogs in selected.values()):
+        validate_regular_database(f'{resources_directory}/smps', f'{resources_directory}/dbs', full_prefix, smp_prefix)
     db_report = pd.DataFrame(columns=['qseqid', 'sseqid', 'Superfamilies', 'Sites', 'Motifs'])
-    for taxid in set(tax_file[tax_col].tolist()):
+    for taxid, cogs in selected.items():
+        indices = nonempty_query_indices(output, taxid, n_fastas)
         # Run RPS-BLAST
-        if taxid not in members_taxids:
-            with Pool(processes=n_fastas) as p:
+        if not cogs:
+            timed_message(f'COG: no species-specific model selection for taxid {taxid}; using full {full_prefix} database.')
+            with Pool(processes=len(indices)) as p:
                 p.starmap(run_rpsblast, [(
                     f'{output}/tmp/tmp_{taxid}_{i}.fasta', f'{output}/asn/COG_{taxid}_{i}_aligned.asn',
-                    f'{resources_directory}/dbs/COG', '1', max_target_seqs, evalue, 11, False) for i in range(n_fastas)
-                    if os.path.isfile(f'{output}/tmp/tmp_{taxid}_{i}.fasta')])
+                    f'{resources_directory}/dbs/{full_prefix}', '1', max_target_seqs, evalue, 11, False) for i in indices])
         else:
-            with Pool(processes=n_fastas) as p:
+            with Pool(processes=len(indices)) as p:
                 p.starmap(run_rpsblast, [(
                     f'{output}/tmp/tmp_{taxid}_{i}.fasta', f'{output}/asn/COG_{taxid}_{i}_aligned.asn',
-                    ' '.join([f'{resources_directory}/{cog}' for cog in members_df.loc[taxid]['cogs']]), '1',
-                    max_target_seqs, evalue) for i in range(n_fastas)
-                    if os.path.isfile(f'{output}/tmp/tmp_{taxid}_{i}.fasta')])
+                    ' '.join([f'{resources_directory}/dbs/{cog}' for cog in cogs]), '1',
+                    max_target_seqs, evalue) for i in indices])
         # Shared postprocessing retains per-taxon searches and output names.
-        format_blast_reports(output, f'COG_{taxid}', n_fastas, report_runtime=False)
+        format_blast_reports(output, f'COG_{taxid}', n_fastas, report_runtime=False, indices=indices)
         reports = collect_rpsbproc_reports(
-            output, resources_directory, f'COG_{taxid}', n_fastas, evalue, report_runtime=False)
+            output, resources_directory, f'COG_{taxid}', n_fastas, evalue, report_runtime=False, indices=indices)
         if len(reports) > 0:
             db_report = pd.concat([db_report, reports])
 
@@ -147,8 +185,12 @@ def cog_taxonomic_workflow(
 def taxonomic_workflow(
         output, resources_directory, n_fastas, lineages, all_taxids, db_prefixes, base, hmm_pgap,
         max_target_seqs=1, evalue=1e-5):
-    all_taxids += ['131567', '0']  # cellular organisms and no taxonomy
-    hmm_pgap_taxids = get_hmm_pgap_taxids(all_taxids, db_prefixes[base][1], hmm_pgap)
+    # Normalize a private copy: do not accumulate sentinels in the caller's list.
+    hmm_pgap = hmm_pgap.copy()
+    hmm_pgap['taxonomic_range'] = hmm_pgap['taxonomic_range'].map(normalize_taxid)
+    requested_taxids = list(dict.fromkeys([*map(normalize_taxid, all_taxids), '131567', '0']))
+    hmm_pgap_taxids = get_hmm_pgap_taxids(requested_taxids, db_prefixes[base][1], hmm_pgap)
+    timed_message(f'{base}: {len(hmm_pgap)} model metadata rows; {len(hmm_pgap_taxids)} matching taxonomic ranges.')
     taxids_with_db = check_tax_databases(
         f'{resources_directory}/smps', f'{resources_directory}/dbs', db_prefixes[base][0], hmm_pgap_taxids,
         hmm_pgap)
@@ -157,23 +199,29 @@ def taxonomic_workflow(
         f'{resources_directory}/smps', f'{resources_directory}/dbs', db_prefixes[base][0], db_prefixes[base][1])
     dbs = {taxid: [
         f'{resources_directory}/dbs/{db_prefixes[base][0]}_{parent_taxid}' for parent_taxid in
-        lineages[taxid] + ['0'] if parent_taxid in taxids_with_db] for taxid in lineages.keys()}
+        dict.fromkeys([*map(normalize_taxid, lineages[taxid]), '0']) if parent_taxid in taxids_with_db] for taxid in lineages.keys()}
     dbs = {**dbs,
            **{'0': [f'{resources_directory}/dbs/{db_prefixes[base][0]}']}}  # no taxonomy is annotated with all
     db_report = pd.DataFrame(columns=['qseqid', 'sseqid', 'Superfamilies', 'Sites', 'Motifs'])
-    for taxid in list(lineages.keys()) + ['0']:
-        if os.path.isfile(f'{output}/tmp/{taxid}.fasta'):
+    for taxid in dict.fromkeys([*lineages.keys(), '0']):
+        indices = nonempty_query_indices(output, taxid, n_fastas)
+        if indices:
+            if not dbs[taxid]:
+                # Missing metadata coverage is not an empty BLAST database name.
+                # Keep the query, explicitly falling back to the full family.
+                dbs[taxid] = [f'{resources_directory}/dbs/{db_prefixes[base][0]}']
+                timed_message(f'{base}: no taxonomy-specific database for taxid {taxid}; '
+                              'using the full family database (unfiltered fallback).')
             # Run RPS-BLAST
-            with Pool(processes=n_fastas) as p:
+            with Pool(processes=len(indices)) as p:
                 p.starmap(run_rpsblast, [(
                     f'{output}/tmp/tmp_{taxid}_{i}.fasta', f'{output}/asn/{base}_{taxid}_{i}_aligned.asn',
-                    ' '.join(dbs[taxid]), '1', max_target_seqs, evalue, 11, False) for i in range(n_fastas)
-                    if os.path.isfile(f'{output}/tmp/tmp_{taxid}_{i}.fasta')])
+                    ' '.join(dbs[taxid]), '1', max_target_seqs, evalue, 11, False) for i in indices])
             # Shared postprocessing retains per-taxon searches and output names.
-        format_blast_reports(output, f'{base}_{taxid}', n_fastas, report_runtime=False)
-        reports = collect_rpsbproc_reports(
-            output, resources_directory, f'{base}_{taxid}', n_fastas, evalue, report_runtime=False)
-        if len(reports) > 0:
-            db_report = pd.concat([db_report, reports])
+            format_blast_reports(output, f'{base}_{taxid}', n_fastas, report_runtime=False, indices=indices)
+            reports = collect_rpsbproc_reports(
+                output, resources_directory, f'{base}_{taxid}', n_fastas, evalue, report_runtime=False, indices=indices)
+            if len(reports) > 0:
+                db_report = pd.concat([db_report, reports])
 
     db_report.to_csv(f'{output}/rpsbproc/{base}_report.tsv', sep='\t')

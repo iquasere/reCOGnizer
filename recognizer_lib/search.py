@@ -17,6 +17,8 @@ from .databases import (
 
 
 def run_rpsblast(query, output, reference, threads='0', max_target_seqs=1, evalue=1e-2, outfmt=11, report_runtime=True):
+    if not reference or not reference.strip():
+        raise ValueError(f'No RPS-BLAST database was selected for query {query}')
     # This run_command is different because of reference, which can't be split by space
     bash_command = (
         f'rpsblast -query {query} -db "{reference}" -out {output} -outfmt {outfmt} -num_threads {threads} '
@@ -138,23 +140,36 @@ def multiprocess_workflow(output, resources_directory, n_fastas, db_prefixes, ba
     db_report.to_csv(f'{output}/rpsbproc/{base}_report.tsv', sep='\t')
 
 
-def format_blast_reports(output, report_prefix, n_fastas, report_runtime=True):
-    with Pool(processes=n_fastas) as p:
+def nonempty_query_indices(output, taxid, n_fastas):
+    """Select populated shards produced by the FASTA splitter."""
+    return [i for i in range(n_fastas)
+            if os.path.isfile(f'{output}/tmp/tmp_{taxid}_{i}.fasta')
+            and os.path.getsize(f'{output}/tmp/tmp_{taxid}_{i}.fasta') > 0]
+
+
+def format_blast_reports(output, report_prefix, n_fastas, report_runtime=True, indices=None):
+    indices = range(n_fastas) if indices is None else list(indices)
+    if not indices:
+        return
+    with Pool(processes=min(n_fastas, len(indices))) as p:
         p.starmap(run_blast_formatter, [(
             f'{output}/asn/{report_prefix}_{i}_aligned.asn',
             f'{output}/blast/{report_prefix}_{i}_aligned.blast', '6', report_runtime)
-            for i in range(n_fastas)
+            for i in indices
             if os.path.isfile(f'{output}/asn/{report_prefix}_{i}_aligned.asn')])
 
 
-def collect_rpsbproc_reports(output, resources_directory, report_prefix, n_fastas, evalue, report_runtime=True):
-    with Pool(processes=n_fastas) as p:
+def collect_rpsbproc_reports(output, resources_directory, report_prefix, n_fastas, evalue, report_runtime=True, indices=None):
+    indices = range(n_fastas) if indices is None else list(indices)
+    if not indices:
+        return pd.DataFrame(columns=['qseqid', 'sseqid', 'Superfamilies', 'Sites', 'Motifs'])
+    with Pool(processes=min(n_fastas, len(indices))) as p:
         p.starmap(run_rpsbproc, [(
             f'{output}/asn/{report_prefix}_{i}_aligned.asn', resources_directory, evalue, report_runtime)
-            for i in range(n_fastas)
+            for i in indices
             if os.path.isfile(f'{output}/asn/{report_prefix}_{i}_aligned.asn')])
     db_report = pd.DataFrame(columns=['qseqid', 'sseqid', 'Superfamilies', 'Sites', 'Motifs'])
-    for i in range(n_fastas):
+    for i in indices:
         report = f'{output}/rpsbproc/{report_prefix}_{i}_aligned.rpsbproc'
         if os.path.isfile(report):
             parsed = get_rpsbproc_info(report)

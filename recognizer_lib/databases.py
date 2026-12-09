@@ -75,13 +75,17 @@ def check_tax_databases(smp_directory, db_directory, db_prefix, taxids, hmm_pgap
     return taxids_with_db + taxids_lacking_db
 
 
-def check_cog_tax_database(smp_directory, db_directory):
-    smps = glob(f'{smp_directory}/COG*.smp')
-    for smp in tqdm(smps, desc=f'Checking split COG database for [{len(smps)}] COGs.', ascii=' >='):
-        name = smp.split('/')[-1].split('.')[0]
-        with open(f'{smp_directory}/{name}.pn', 'w') as f:
-            f.write(smp)
+def check_cog_tax_database(smp_directory, db_directory, cogs=None):
+    names = sorted(set(cogs)) if cogs is not None else sorted(Path(p).stem for p in glob(f'{smp_directory}/COG*.smp'))
+    for name in tqdm(names, desc=f'Checking split COG database for [{len(names)}] COGs.', ascii=' >='):
+        if not name.startswith('COG') or not name[3:].isdigit():
+            raise ValueError(f'Invalid COG model identifier: {name!r}')
         if not is_db_good(f'{db_directory}/{name}', print_warning=False):
+            smp = Path(smp_directory) / f'{name}.smp'
+            if not smp.is_file():
+                raise FileNotFoundError(f'Cannot build requested COG model: {smp}')
+            with open(f'{smp_directory}/{name}.pn', 'w') as f:
+                f.write(smp.name + '\n')
             pn2database(f'{smp_directory}/{name}.pn', db_directory)
 
 

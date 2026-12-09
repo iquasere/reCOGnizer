@@ -1,7 +1,10 @@
 #!/usr/bin/env python
-"""reCOGnizer CLI and workflow orchestration.
+"""
+reCOGnizer - a tool for domain based annotation with databases from the Conserved Domains Database
 
-Based on reCOGnizer by Joao C. Sequeira; see reference/ and CHANGES.rst.
+By João Sequeira
+
+Nov 2019
 """
 
 from argparse import ArgumentParser
