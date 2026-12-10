@@ -82,14 +82,14 @@ python scripts/setup_planemo_tests.py \
 
 (
   cd "$BUNDLE_WORK/planemo-tests/recognizer"
-  planemo test --galaxy_branch release_24.2 recognizer.xml
+  planemo test --galaxy_branch release_26.1 recognizer.xml
 )
 ```
 Also test against your deployment’s Galaxy release. Verify Data Manager directory movement and registration interactively:
 ```
 cd "$BUNDLE_WORK/planemo-tests/data_manager_recognizer"
 
-planemo serve --galaxy_branch release_24.2 --port 9090 \
+planemo serve --galaxy_branch release_26.1 --port 9090 \
   data_manager/install.xml \
   data_manager/register.xml \
   ../recognizer/recognizer.xml
