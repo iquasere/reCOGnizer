@@ -1,0 +1,132 @@
+name: Galaxy wrappers
+
+on:
+  push:
+    paths: ['galaxy/**', 'cicd/cdd.tar.gz', '.github/workflows/galaxy.yml']
+  pull_request:
+    paths: ['galaxy/**', 'cicd/cdd.tar.gz', '.github/workflows/galaxy.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: galaxy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: galaxy
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install validation tools
+        run: |
+          python -m venv "$RUNNER_TEMP/planemo-venv"
+          "$RUNNER_TEMP/planemo-venv/bin/python" -m pip install planemo
+          echo "$RUNNER_TEMP/planemo-venv/bin" >> "$GITHUB_PATH"
+
+      - name: Unit tests
+        run: python -m unittest discover -s tests -p 'test_*.py' -v
+
+      - name: Check remote file declarations
+        run: python tests/check_required_files.py
+
+      - name: Lint annotation repository
+        working-directory: galaxy/recognizer
+        run: |
+          planemo lint recognizer.xml
+          planemo shed_lint .
+
+      - name: Lint Data Manager repository
+        working-directory: galaxy/data_manager_recognizer
+        run: |
+          planemo lint data_manager/install.xml data_manager/register.xml
+          planemo shed_lint .
+
+  live:
+    needs: offline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      GALAXY_BRANCH: release_26.1
+    defaults:
+      run:
+        shell: bash
+        working-directory: galaxy
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install Planemo and BLAST database-building tools
+        run: |
+          python -m venv "$RUNNER_TEMP/planemo-venv"
+          "$RUNNER_TEMP/planemo-venv/bin/python" -m pip install planemo
+          echo "$RUNNER_TEMP/planemo-venv/bin" >> "$GITHUB_PATH"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ncbi-blast+
+          makeprofiledb -version
+          blastdbcmd -version
+          rpsblast -version
+
+      - name: Build test-only bundle from repository SMPs
+        run: |
+          python tests/build_ci_bundle.py \
+            --archive ../cicd/cdd.tar.gz \
+            --work "$RUNNER_TEMP/recognizer-ci"
+
+      - name: Prepare Galaxy integration tests
+        id: prepare
+        run: |
+          python scripts/setup_planemo_tests.py \
+            --bundle "$RUNNER_TEMP/recognizer-ci/bundle" \
+            --archive "$RUNNER_TEMP/recognizer-ci/bundle.tar.gz" \
+            --fasta "$RUNNER_TEMP/recognizer-ci/positive.fasta" \
+            --databases NCBI_Curated,Pfam,SMART,KOG,COG,PRK,TIGR \
+            --expected-accession COG0001 \
+            --output "$RUNNER_TEMP/recognizer-ci/repositories"
+          mkdir -p "$GITHUB_WORKSPACE/galaxy/ci-reports"
+
+      - name: Test Data Managers
+        run: |
+          cd "$RUNNER_TEMP/recognizer-ci/repositories/data_manager_recognizer"
+          planemo test \
+            --galaxy_branch "$GALAXY_BRANCH" \
+            --conda_auto_init --conda_auto_install \
+            --conda_channels conda-forge,bioconda \
+            --test_output "$GITHUB_WORKSPACE/galaxy/ci-reports/data-managers.html" \
+            --test_output_json "$GITHUB_WORKSPACE/galaxy/ci-reports/data-managers.json" \
+            data_manager/install.xml data_manager/register.xml
+
+      - name: Test annotation against all seven small databases
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: |
+          cd "$RUNNER_TEMP/recognizer-ci/repositories/recognizer"
+          planemo test \
+            --galaxy_branch "$GALAXY_BRANCH" \
+            --conda_auto_init --conda_auto_install \
+            --conda_channels conda-forge,bioconda \
+            --test_output "$GITHUB_WORKSPACE/galaxy/ci-reports/recognizer.html" \
+            --test_output_json "$GITHUB_WORKSPACE/galaxy/ci-reports/recognizer.json" \
+            recognizer.xml
+
+      - name: Upload reports and fixture provenance
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: recognizer-galaxy-test-reports
+          if-no-files-found: warn
+          path: |
+            galaxy/ci-reports/
+            ${{ runner.temp }}/recognizer-ci/sources.json
+            ${{ runner.temp }}/recognizer-ci/bundle/manifest.json

@@ -12,6 +12,8 @@ def main():
     p.add_argument('--archive',type=Path,required=True)
     p.add_argument('--output',type=Path,required=True)
     p.add_argument('--fasta',type=Path,required=True,help='Known COG-positive control')
+    p.add_argument('--databases',default='COG',help='Comma-separated families to test')
+    p.add_argument('--expected-accession',default='COG',help='Expected annotation text')
     a=p.parse_args()
     root=Path(__file__).resolve().parents[1]
     manifest=validate(a.bundle,hashes=True,probe=True)
@@ -43,12 +45,12 @@ def main():
     tree=ET.parse(tool/'recognizer.xml')
     tests=ET.Element('tests')
     case=ET.SubElement(tests,'test')
-    for key,value in {'input':'positive.fasta','reference':'test-reference','databases':'COG'}.items():
+    for key,value in {'input':'positive.fasta','reference':'test-reference','databases':a.databases}.items():
         ET.SubElement(case,'param',name=key,value=value)
     output=ET.SubElement(case,'output',name='annotations')
     contents=ET.SubElement(output,'assert_contents')
     ET.SubElement(contents,'has_text',text='qseqid')
-    ET.SubElement(contents,'has_text',text='COG')
+    ET.SubElement(contents,'has_text',text=a.expected_accession)
     prov=ET.SubElement(case,'output',name='provenance')
     ET.SubElement(ET.SubElement(prov,'assert_contents'),'has_text',text='1.13.0+galaxy0')
     toolroot=tree.getroot()
