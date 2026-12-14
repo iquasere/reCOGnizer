@@ -1,4 +1,4 @@
-<tool id="data_manager_recognizer_register" name="reCOGnizer existing reference bundle" version="1.1.0" tool_type="manage_data" profile="24.0">
+<tool id="data_manager_recognizer_register" name="reCOGnizer existing reference bundle" version="1.1.1" tool_type="manage_data" profile="24.0">
     <description>register a shared or CVMFS bundle without copying it</description>
     <requirements><requirement type="package" version="3.12">python</requirement><requirement type="package" version="2.16.0">blast</requirement></requirements>
     <command detect_errors="exit_code"><![CDATA[
