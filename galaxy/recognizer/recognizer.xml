@@ -1,4 +1,4 @@
-<tool id="recognizer" name="reCOGnizer" version="1.13.0+galaxy1" profile="24.0">
+<tool id="recognizer" name="reCOGnizer" version="1.13.0+galaxy2" profile="24.0">
     <description>annotate protein domains using installed CDD reference databases</description>
     <requirements>
         <requirement type="package" version="3.12">python</requirement>
